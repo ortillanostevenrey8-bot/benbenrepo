@@ -3,7 +3,9 @@ const assert = require("node:assert/strict");
 const {
   chunkSegments,
   getSearchTerms,
+  isCompanySpecificQuestion,
   rankChunks,
+  rankVectorChunks,
   segmentsFromText,
 } = require("./rag");
 
@@ -29,4 +31,29 @@ test("ranks matching chunks and excludes irrelevant content", () => {
   assert.equal(results.length, 1);
   assert.equal(results[0].section, "Setup");
   assert.deepEqual(getSearchTerms("the and is"), []);
+});
+
+test("keeps PDF page numbers on the chunks extracted from each page", () => {
+  const chunks = chunkSegments([
+    { section: "Page 1", pageNumber: 1, text: "Installation request details." },
+    { section: "Page 2", pageNumber: 2, text: "Customers must submit an installation request." },
+  ]);
+
+  assert.deepEqual(chunks.map((chunk) => chunk.pageNumber), [1, 2]);
+  assert.equal(chunks[1].section, "Page 2");
+});
+
+test("ranks nearest chunks across multiple documents and drops distant matches", () => {
+  const chunks = rankVectorChunks([
+    { documentId: "doc-1", filename: "Policies.pdf", vectorDistance: 0.18 },
+    { documentId: "doc-2", filename: "Requests.csv", vectorDistance: 0.31 },
+    { documentId: "doc-3", filename: "Unrelated.md", vectorDistance: 0.8 },
+  ], 6, 0.65);
+
+  assert.deepEqual(chunks.map((chunk) => chunk.documentId), ["doc-1", "doc-2"]);
+});
+
+test("recognizes company-specific questions that need document evidence", () => {
+  assert.equal(isCompanySpecificQuestion("What is required before installation?"), true);
+  assert.equal(isCompanySpecificQuestion("How does photosynthesis work?"), false);
 });

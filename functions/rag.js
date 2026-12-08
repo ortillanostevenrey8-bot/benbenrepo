@@ -56,16 +56,25 @@ function chunkSegments(segments) {
     const text = String(segment.text || "").trim();
     if (!text) return;
 
+    const pageNumber = Number.isInteger(segment.pageNumber) ? segment.pageNumber : null;
     const previous = groupedSegments[groupedSegments.length - 1];
-    if (previous && previous.section === segment.section) {
+    if (
+      previous
+      && previous.section === segment.section
+      && previous.pageNumber === pageNumber
+    ) {
       previous.text += `\n${text}`;
     } else {
-      groupedSegments.push({ section: segment.section || "Document", text });
+      groupedSegments.push({
+        section: segment.section || "Document",
+        pageNumber,
+        text,
+      });
     }
   });
 
   const chunks = [];
-  groupedSegments.forEach(({ section, text }) => {
+  groupedSegments.forEach(({ section, pageNumber, text }) => {
     let start = 0;
     while (start < text.length) {
       let end = Math.min(start + CHUNK_SIZE, text.length);
@@ -83,6 +92,7 @@ function chunkSegments(segments) {
           chunkIndex: chunks.length,
           content,
           section,
+          ...(pageNumber ? { pageNumber } : {}),
           keywords: [...new Set(tokenize(content))].slice(0, 120),
         });
       }
@@ -126,10 +136,27 @@ function rankChunks(chunks, question, limit = 6) {
     .slice(0, limit);
 }
 
+function rankVectorChunks(chunks, limit = 6, maxDistance = 0.65) {
+  return chunks
+    .filter((chunk) =>
+      Number.isFinite(chunk.vectorDistance)
+      && chunk.vectorDistance <= maxDistance
+    )
+    .sort((first, second) => first.vectorDistance - second.vectorDistance)
+    .slice(0, limit);
+}
+
+function isCompanySpecificQuestion(question) {
+  return /\b(walastik|company|customer|installation|install|coverage|billing|account|service|policy|plan|price|pricing|fee|branch|technician|router|internet connection|our service)\b/i
+    .test(question);
+}
+
 module.exports = {
   chunkSegments,
   getSearchTerms,
+  isCompanySpecificQuestion,
   rankChunks,
+  rankVectorChunks,
   segmentsFromText,
   tokenize,
 };

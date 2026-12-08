@@ -412,13 +412,7 @@ function InformationCenter({ currentUser, account, onSignOut, onDeleteAccount, o
       setDeleteUserTarget(null);
     } catch (deletionError) {
       console.error("Unable to delete user account:", deletionError);
-      const errorMessage = deletionError?.code === "functions/not-found"
-        ? "The delete-account service is not deployed. From the project folder run: firebase deploy --only functions:deleteUserAccount"
-        : deletionError?.code === "functions/internal"
-          ? "Firebase could not complete the request. No delete-account function is currently deployed; deploy it with: firebase deploy --only functions:deleteUserAccount"
-        : deletionError?.code === "functions/unavailable"
-          ? "The delete-account service is unavailable. Check that the Cloud Function is deployed and try again."
-          : deletionError?.message || "Account deletion failed";
+      const errorMessage = deletionError?.message || "Account deletion failed";
       showToast(`Unable to delete user account: ${errorMessage}`, "error");
     } finally {
       setDeletingUserId(null);

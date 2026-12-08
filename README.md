@@ -9,46 +9,32 @@ This React app stores announcements and knowledge entries in Cloud Firestore.
 3. In Firebase Console, open **Build > Firestore Database**, create a database, and choose a location.
 4. Start the app with `npm start`. The app creates the `announcements` and `knowledge` collections when the first entry is added.
 
-## Document RAG and official website search
+## WALASTIK AI documents and search
 
-The Knowledge panel preserves its source-linked official website index in `src/Services/walastikWebsiteSearch.js` and also sends questions to WALASTIK AI. WALASTIK AI retrieves relevant chunks from uploaded PDF, TXT, Markdown, and CSV documents, then uses Gemini with Google Search grounding to answer general questions and attach web citations. Walastik-specific claims should be supported by official Walastik pages or uploaded documents; the AI must say when those sources do not verify a claim. Document source filenames and page or section names are included when available. Retrieval from uploaded documents currently uses keyword matching; vector embeddings and semantic vector search are not implemented.
+The Knowledge panel uses Firebase Authentication and Firestore for administrator access and document records. Document files and their private search index use Supabase Storage and the `walastik-rag` Edge Function. The function extracts PDF, TXT, Markdown, and CSV text, creates Gemini embeddings, and answers questions with document citations; it uses Google Search for general questions. Uploads are limited to 50 MiB, extracted text to 750,000 characters, and each document to 500 chunks.
 
-Administrators can upload documents in the Knowledge panel. Files are stored privately under `walastik-documents/` in Firebase Storage. Cloud Functions extract text, split it into overlapping chunks, and store a private keyword index in Firestore. Files are limited to 10 MB and extracted text to 750,000 characters per document. Firestore rules allow authenticated users to read document metadata, but only administrators can upload; browser clients cannot read the indexed chunks, delete document records, or delete Storage objects. Callable Functions independently check the administrator's Firestore user profile before indexing or deleting.
+## Configure and deploy document services
 
-## Deploy document RAG
-
-No deployment or production data changes are performed automatically. Before deploying, review `firestore.rules`, `storage.rules`, and `firebase.json` for the target Firebase project. Deploying the rules changes production access policy, so confirm those changes with the project owner first.
-
-1. Install the Cloud Function dependencies and run its checks:
-
-   ```powershell
-   npm install --prefix functions
-   npm --prefix functions run check
-   npm --prefix functions run test
-   ```
-
-2. Create or rotate a Gemini API key in Google AI Studio and configure it as a Firebase Functions secret. The key must not be added to React code or frontend environment variables. If a key has been shared in chat or another public place, revoke it and use a newly generated key:
+1. Confirm the Firebase project configuration in `src/pages/firebase/firebase.js` and set `FIREBASE_PROJECT_ID` in the Supabase project's Edge Function secrets.
+2. Set `GEMINI_API_KEY` in the Supabase project's Edge Function secrets. Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to its Edge Functions.
+3. For administrator account deletion, create a dedicated Google service account for the Firebase project. Grant it Firebase Authentication Admin and Cloud Datastore User roles on the project. Store the full service-account JSON as the `FIREBASE_SERVICE_ACCOUNT_JSON` secret in Supabase Edge Function secrets. Never put this private key in frontend variables, source control, or Vercel.
+4. Configure the frontend build environment (including any GitHub-connected deployment) with `REACT_APP_SUPABASE_URL` and the project's public `REACT_APP_SUPABASE_ANON_KEY`. Do not put the Supabase service-role key in the frontend.
+5. Link this folder to the Supabase project and deploy the checked-in migration and Edge Functions:
 
    ```powershell
-   firebase login
-   firebase functions:secrets:set GEMINI_API_KEY --project knowledge-announcement
+   supabase link --project-ref ceeubxsyqvabxfdfxzom
+   supabase db push
+   supabase functions deploy walastik-rag
+   supabase functions deploy delete-user-account
    ```
 
-3. After reviewing and approving the deployment, deploy the Cloud Functions, Storage rules, and Firestore rules:
+The migration creates the private `walastik-documents` bucket and the document search index. The frontend sends Firebase ID tokens to the Edge Functions. They verify the token and check the administrator's Firestore profile server-side before signing uploads, indexing, deleting documents, answering questions, or deleting a user account. After setting secrets and frontend environment variables, deploy the functions and rebuild/redeploy the site. Sign in as an administrator to test these features.
 
-   ```powershell
-   firebase deploy --only functions,storage,firestore:rules --project knowledge-announcement
-   ```
+## Deploy the website to Vercel
 
-This deploys the existing account-deletion function along with the document processing, deletion, and Gemini callables. Cloud Functions and Secret Manager generally require the Firebase project to use the Blaze billing plan. Firebase Storage and Firestore are subject to their current usage quotas and pricing; Gemini API access may have free-tier quotas, but usage beyond the applicable limits can be billed through the configured Google AI account. Review the current Google Cloud, Firebase, and Gemini pricing and quotas before enabling this in production.
+Import this repository into Vercel with this folder as the project root. `vercel.json` configures the Create React App build output and routes client-side pages back to `index.html`. Add `REACT_APP_SUPABASE_URL` and `REACT_APP_SUPABASE_ANON_KEY` to the Vercel environment for each deployment target you use (Production, Preview, and Development), then redeploy. The Firebase web-app configuration is in `src/pages/firebase/firebase.js`; add the Vercel domain to Firebase Authentication's authorized domains.
 
-For a later WALASTIK AI search-only update after rotating the secret, deploy just the changed callable and frontend (no Storage or Firestore rules changes):
-
-   ```powershell
-   firebase deploy --only functions:askWalastikAI,hosting --project knowledge-announcement
-   ```
-
-After deployment, sign in with an administrator account, upload a small test document, wait for its status to show **Indexed**, and ask a question answered by that document. Verify that the answer cites the correct filename and section. Do not deploy the rules or functions to production until the owner approves it.
+Vercel deploys the frontend only. Account deletion runs in the Supabase `delete-user-account` Edge Function, so deploy it separately with the Supabase CLI after configuring its Firebase service-account secret.
 
 ## Available Scripts
 

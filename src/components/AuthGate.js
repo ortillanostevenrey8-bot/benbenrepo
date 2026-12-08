@@ -25,13 +25,12 @@ import {
   where,
 } from "firebase/firestore";
 import { deleteObject, ref } from "firebase/storage";
-import { getFunctions, httpsCallable } from "firebase/functions";
 import { adminAccountAuth, auth, db, storage } from "../pages/firebase/firebase";
+import { deleteFirebaseUserAccount } from "../Services/walastikSupabase";
 import LoadingScreen from "./LoadingScreen";
 
 const USERNAME_EMAIL_DOMAIN = "accounts.walastik.local";
 const SAVED_ACCOUNTS_KEY = "walastik-saved-accounts";
-const deleteUserAccountCall = httpsCallable(getFunctions(auth.app), "deleteUserAccount");
 const normalizeUsername = (value) => value.trim().toLowerCase();
 const usernameEmail = (value) => `${normalizeUsername(value)}@${USERNAME_EMAIL_DOMAIN}`;
 const usernameIndexDoc = (username) => doc(db, "usernameIndex", normalizeUsername(username));
@@ -228,18 +227,14 @@ export default function AuthGate({ children }) {
       }
 
       try {
-        const profileSnapshot = await getDocs(query(
-          collection(db, "users"),
-          where("uid", "==", currentUser.uid),
-          limit(1)
-        ));
+        const profileRef = doc(db, "users", currentUser.uid);
+        const profileSnapshot = await getDoc(profileRef);
         if (!isActive) return;
-        if (profileSnapshot.empty) {
+        if (!profileSnapshot.exists()) {
           setProfile({ uid: currentUser.uid, role: "user", name: currentUser.displayName || "", photoURL: currentUser.photoURL || "" });
         } else {
-          const profileDoc = profileSnapshot.docs[0];
-          const profileRef = doc(db, "users", profileDoc.id);
-          setProfile({ ...profileDoc.data(), photoURL: profileDoc.data().photoDataUrl || profileDoc.data().photoURL || currentUser.photoURL || "" });
+          const profileData = profileSnapshot.data();
+          setProfile({ ...profileData, photoURL: profileData.photoDataUrl || profileData.photoURL || currentUser.photoURL || "" });
           unsubscribeProfile = onSnapshot(profileRef, (updatedProfile) => {
             if (!isActive || !updatedProfile.exists()) return;
             const data = updatedProfile.data();
@@ -251,10 +246,10 @@ export default function AuthGate({ children }) {
             await updateDoc(profileRef, {
               lastSignInAt: serverTimestamp(),
             });
-            if (profileDoc.data().username && profileDoc.data().authEmail) {
-              await setDoc(usernameIndexDoc(profileDoc.data().username), {
+            if (profileData.username && profileData.authEmail) {
+              await setDoc(usernameIndexDoc(profileData.username), {
                 uid: currentUser.uid,
-                authEmail: profileDoc.data().authEmail,
+                authEmail: profileData.authEmail,
               });
             }
           } catch (trackingError) {
@@ -454,7 +449,7 @@ export default function AuthGate({ children }) {
     if (targetUid === auth.currentUser.uid) {
       throw new Error("You cannot delete your own account from this panel.");
     }
-    await deleteUserAccountCall({ uid: targetUid });
+    await deleteFirebaseUserAccount(targetUid);
   };
 
   const handleUpdateUsername = async (nextUsernameValue, currentPassword) => {

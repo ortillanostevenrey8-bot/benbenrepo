@@ -9,6 +9,7 @@
 
 # production
 /build
+/supabase/.temp
 
 # environment variables - DO NOT UPLOAD
 .env

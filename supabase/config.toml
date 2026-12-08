@@ -1,0 +1,7 @@
+project_id = "ceeubxsyqvabxfdfxzom"
+
+[functions.walastik-rag]
+verify_jwt = false
+
+[functions.delete-user-account]
+verify_jwt = false
